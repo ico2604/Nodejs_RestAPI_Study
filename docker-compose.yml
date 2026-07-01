@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-safety_nova}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me_in_prod}
+      POSTGRES_DB: ${DB_DATABASE:-safety_nova}
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-safety_nova}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-safety_nova}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-change_me_in_prod}
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  api:
+    build: .
+    env_file: [.env]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    ports: ["3000:3000"]
+    command: ["node", "dist/main.js"]
+    restart: unless-stopped
+
+  worker:
+    build: .
+    env_file: [.env]
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    command: ["node", "dist/worker.js"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
